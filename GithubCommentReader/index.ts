@@ -263,6 +263,19 @@ async function createPipelineRun({ definitionId, repositories, info, inputs }: C
 }
 
 /**
+ * Computes the next release version from the contents of a release branch's
+ * tsc/internal/core/version.go: X.Y.0-beta, then X.Y.1-rc, X.Y.2, X.Y.3, ...
+ */
+export function getReleaseBump(versionGo: string): { packageVersion: string; majorMinor: string; } | undefined {
+    const match = /var version\s*=\s*"(\d+)\.(\d+)\.(\d+)(-[^"]+)?"/.exec(versionGo);
+    if (!match) return undefined;
+    const [, major, minor, patch, prerelease] = match;
+    const majorMinor = `${major}.${minor}`;
+    const next = prerelease?.includes("beta") ? "1-rc" : prerelease?.includes("rc") ? "2" : `${Number(patch) + 1}`;
+    return { packageVersion: `${majorMinor}.${next}`, majorMinor };
+}
+
+/**
  * Queues the TypeScript release maintenance pipeline on main. The pipeline
  * checks out and pushes the target branch named in its parameters.
  */
@@ -496,38 +509,30 @@ const commands = new Map<RegExp, Command>()
             owner: "microsoft",
             repo: "TypeScript",
             ref: targetBranch,
-            path: "package.json"
+            path: "tsc/internal/core/version.go"
         });
         if (Array.isArray(contentResponse.data) || contentResponse.data.type !== "file" || !contentResponse.data.content) {
             return {
                 kind: "error",
                 distinctId: request.distinctId,
-                error: `Branch \`${targetBranch}\` does not have a package.json`
+                error: `Branch \`${targetBranch}\` does not have tsc/internal/core/version.go`
             }
         }
-        let currentVersion: string;
-        try {
-            const packageContent = JSON.parse(Buffer.from(contentResponse.data.content, "base64").toString("utf-8"));
-            currentVersion = packageContent.version;
-        }
-        catch (_) {
+        const bump = getReleaseBump(Buffer.from(contentResponse.data.content, "base64").toString("utf-8"));
+        if (!bump) {
             return {
                 kind: "error",
                 distinctId: request.distinctId,
-                error: `Branch \`${targetBranch}\` has an invalid package.json`
+                error: `Branch \`${targetBranch}\` has no version in tsc/internal/core/version.go`
             }
         }
-        const parts = currentVersion.split(".");
-        const majorMinor = parts.slice(0, 2).join(".");
-        // > X.X.0-beta -> X.X.1-rc -> X.X.2 -> X.X.3
-        const new_version = `${majorMinor}.${currentVersion.indexOf("beta") >= 0 ? "1-rc" : currentVersion.indexOf("rc") >= 0 ? "2" : (Number(parts[2]) + 1)}`;
 
         return createReleaseMaintenanceRun({
             info: request,
             inputs: {
                 operation: "set-version",
-                package_version: new_version,
-                core_major_minor: majorMinor,
+                package_version: bump.packageVersion,
+                core_major_minor: bump.majorMinor,
                 branch_name: targetBranch
             }
         })
