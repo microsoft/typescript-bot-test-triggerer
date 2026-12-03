@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getApplicableCommands } from "./index.js";
+import { getApplicableCommands, getReleaseBump } from "./index.js";
 
 const commandCases = [
     { text: "pack this", prOnly: true },
@@ -41,3 +41,12 @@ for (const isPr of [false, true]) {
         assert.deepEqual(actual, expected);
     });
 }
+
+test("bumps release versions from version.go", () => {
+    const versionGo = (version: string) => `package core\n\n// This is a var so it can be overridden by ldflags.\nvar version = "${version}"\n`;
+    assert.deepEqual(getReleaseBump(versionGo("7.1.0-beta")), { packageVersion: "7.1.1-rc", majorMinor: "7.1" });
+    assert.deepEqual(getReleaseBump(versionGo("7.1.1-rc")), { packageVersion: "7.1.2", majorMinor: "7.1" });
+    assert.deepEqual(getReleaseBump(versionGo("7.1.2")), { packageVersion: "7.1.3", majorMinor: "7.1" });
+    assert.deepEqual(getReleaseBump(versionGo("7.1.10")), { packageVersion: "7.1.11", majorMinor: "7.1" });
+    assert.equal(getReleaseBump("package core\n"), undefined);
+});
