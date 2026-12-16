@@ -614,7 +614,7 @@ function asMarkdownInlineCode(s: string) {
 
 const testItSuffixes = ["test it", "test this"];
 const testItCommandSuffixes = [
-    "test top400",
+    "test top1000",
     "user test this",
     "run dt",
     "perf test this faster",
